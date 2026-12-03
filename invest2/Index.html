@@ -553,7 +553,7 @@ function renderList(){
   const head = '<tr><th>상태</th><th>프로젝트</th><th>투자자</th><th class="n">현재원금</th><th class="n">이율</th><th>시작일</th><th>만기일</th><th>지급일</th><th></th><th>계약서</th><th>추가 조건</th></tr>';
   const row = v=>{ const c=condAt(v.id,D.today)||condAt(v.id,'9999-12-31')||{}; const st=invStatus(v);
     return `<tr class="js-inv" data-id="${esc(v.id)}"><td><span class="badge ${st==='종료'?'':st==='만기임박'||st==='계약서 대기'?'st-금액차이':'st-완료'}">${st}</span></td>
-    <td><b>${esc(v.name)}</b>${isExtended(v)?' <span class="badge st-금액차이" style="font-size:11px">연장</span>':''}<div class="muted" style="font-size:12px">${esc(v.id)} ${esc(v.nick||'')}</div></td>
+    <td><b>${esc(v.name)}</b>${v.noticeUrl?` <a href="${esc(v.noticeUrl)}" target="_blank" title="프로젝트 공지 열기" style="font-size:12px">공지↗</a>`:''}${isExtended(v)?' <span class="badge st-금액차이" style="font-size:11px">연장</span>':''}<div class="muted" style="font-size:12px">${esc(v.id)} ${esc(v.nick||'')}</div></td>
     <td><span class="dot" style="background:${colorOf[v.investor]}"></span>${esc(v.investor)}</td>
     <td class="n">${won(c.principal)}</td><td class="n">${c.rate?(c.rate*100).toFixed(1)+'%':'-'}</td>
     <td>${kdateY(v.start)}</td><td>${kdateY(v.end)}</td><td>${v.payDay?('매월 '+v.payDay+'일'):'계약별'}</td>
@@ -659,6 +659,8 @@ function openInvEdit(id){
       ${inp('계약서 이름','eDocName',v.docName)}
       ${inp('계약서 링크','eDocUrl',v.docUrl,'url')}
       <div class="full"><label>추가 서류 링크</label><input type="url" id="eDoc2" value="${esc(v.doc2Url||'')}"></div>
+      <div class="full"><label>프로젝트 공지 URL (프로젝트가 처음 공지된 글 주소)</label><input type="url" id="eNotice" value="${esc(v.noticeUrl||'')}" placeholder="https://...">
+        ${D.inv.filter(x=>x.name===v.name && x.id!==v.id).length ? `<label style="display:flex;align-items:center;gap:6px;margin-top:6px;color:var(--ink)"><input type="checkbox" id="eAll" checked style="width:auto"> 같은 프로젝트명의 다른 투자건 ${D.inv.filter(x=>x.name===v.name && x.id!==v.id).length}건에도 같은 공지 URL 적용</label>` : ''}</div>
       <div class="full"><label>메모</label><textarea id="eMemo" rows="3">${esc(v.memo||'')}</textarea></div>
       <div class="full preview" style="font-size:12px">
         · <b>현재원금·이율</b>은 '원금·이율 변경 이력'(조건이력)으로 계산되어 여기서 바꾸지 않습니다. 기간·원금·이율을 바꾸는 연장은 <b>연장 처리</b>를 이용하세요.<br>
@@ -710,6 +712,7 @@ function openInv(id){
       ${kv('연대보증인',esc(v.guarantor),1)}
       ${kv('계약서',link(v.docUrl,v.docName||'계약서 열기'),1)}
       ${kv('추가 서류',link(v.doc2Url,'추가 서류 열기'),1)}
+      ${kv('프로젝트 공지',link(v.noticeUrl,'프로젝트 공지 열기'),1)}
       ${kv('메모',esc(v.memo),1)}
     </div>
     ${accSectionHtml(v)}
@@ -828,6 +831,7 @@ function openNew(){
       <div><label>투자원금 (원) *</label><input type="number" id="nPrin" placeholder="예: 30000000"></div>
       <div><label>연이율 (%) *</label><input type="number" step="0.1" id="nRate" placeholder="예: 18"></div>
       <div class="full"><label>계약서 PDF 링크 (선택 · 지금 있으면 붙여넣기, 없으면 나중에)</label><input type="url" id="nDocUrl" placeholder="드라이브에서 '링크 복사' 후 붙여넣기"><div style="margin-top:6px"><a class="btn sm" href="${CONTRACT_FOLDER}" target="_blank">계약서 폴더 열기</a></div></div>
+      <div class="full"><label>프로젝트 공지 URL (선택)</label><input type="url" id="nNotice" placeholder="프로젝트가 처음 공지된 글 주소 https://..."></div>
       <div class="full"><label>메모</label><textarea id="nMemo" rows="2"></textarea></div>
       <div class="full preview" id="nPreview"></div>
     </div>
@@ -841,7 +845,7 @@ function newForm(){
   return {
     name: $('#nName').value.trim(), nick: $('#nNick').value.trim(), investor: $('#nInv').value.trim(),
     deposit: $('#nDeposit').value, principal: Number($('#nPrin').value), rate: Number($('#nRate').value)/100, rateRaw: $('#nRate').value,
-    docUrl: $('#nDocUrl').value.trim(), memo: $('#nMemo').value.trim()
+    docUrl: $('#nDocUrl').value.trim(), notice: $('#nNotice').value.trim(), memo: $('#nMemo').value.trim()
   };
 }
 function newPreview(){
@@ -1022,12 +1026,13 @@ document.addEventListener('click', e=>{
     if (!(f.principal>0)) return toast('투자원금을 입력해 주세요');
     if (f.rateRaw==='') return toast('연이율을 입력해 주세요');
     if (f.docUrl && !/^https?:[/][/]/.test(f.docUrl)) return toast('링크는 https:'+SS+' 로 시작해야 합니다');
+    if (f.notice && !/^https?:[/][/]/.test(f.notice)) return toast('공지 URL은 https:'+SS+' 로 시작해야 합니다');
     if (D.inv.find(v=>v.name===f.name && v.investor===f.investor && (v.deposit||v.start)===f.deposit) && !t.dataset.ok) { t.dataset.ok='1'; t.textContent='그래도 등록'; return toast('같은 투자가 이미 있습니다. 맞으면 한 번 더 누르세요'); }
     t.disabled = true; t.textContent = '저장 중…';
     google.script.run
       .withSuccessHandler(r=>{ const o=JSON.parse(r); const url=f.docUrl; closeModal(); toast(o.id+' 등록 완료'+(url?' · 계약서를 읽습니다':' · 계약서 대기')); reloadData(()=>{ if(url) openContract(o.id, url, true); }); })
       .withFailureHandler(err=>{ t.disabled=false; t.textContent='등록'; toast('등록 실패: '+err.message); })
-      .addInvestment({ name:f.name, nick:f.nick, investor:f.investor, deposit:f.deposit, principal:f.principal, rate:f.rate, memo:f.memo });
+      .addInvestment({ name:f.name, nick:f.nick, investor:f.investor, deposit:f.deposit, principal:f.principal, rate:f.rate, memo:f.memo, noticeUrl:f.notice });
     return;
   }
   if (t.matches('.js-extend')) { e.stopPropagation(); return openExtend(t.dataset.id); }
@@ -1098,11 +1103,11 @@ document.addEventListener('click', e=>{
     const id = t.dataset.id, g = x=>$('#'+x).value.trim();
     const p = { name:g('eName'), nick:g('eNick'), investor:g('eInv'), kind:$('#eKind').value, deposit:g('eDep'), start:g('eStart'), end:g('eEnd'),
       payDay:g('ePay'), bonus:g('eBonus')===''?'':Number(g('eBonus'))/100, principal0:g('ePrin'), investee:g('eInvestee'), corpNo:g('eCorp'),
-      guarantor:g('eGuar'), docName:g('eDocName'), docUrl:g('eDocUrl'), doc2Url:g('eDoc2'), memo:$('#eMemo').value.trim() };
+      guarantor:g('eGuar'), docName:g('eDocName'), docUrl:g('eDocUrl'), doc2Url:g('eDoc2'), noticeUrl:g('eNotice'), applyAll:!!($('#eAll')&&$('#eAll').checked), memo:$('#eMemo').value.trim() };
     if (!p.name) return toast('프로젝트명을 입력해 주세요');
     if (!p.investor) return toast('투자자를 입력해 주세요');
     if (p.start && p.end && p.end<=p.start) return toast('만기일은 시작일 이후여야 합니다');
-    if ((p.docUrl && !/^https?:[/][/]/.test(p.docUrl)) || (p.doc2Url && !/^https?:[/][/]/.test(p.doc2Url))) return toast('링크는 https:'+SS+' 로 시작해야 합니다');
+    if ((p.docUrl && !/^https?:[/][/]/.test(p.docUrl)) || (p.doc2Url && !/^https?:[/][/]/.test(p.doc2Url)) || (p.noticeUrl && !/^https?:[/][/]/.test(p.noticeUrl))) return toast('링크는 https:'+SS+' 로 시작해야 합니다');
     t.disabled = true; t.textContent = '저장 중…';
     google.script.run
       .withSuccessHandler(r=>{ const o=JSON.parse(r); toast('저장했습니다'+(o.moved?' · 만기 일정 '+o.moved+'건 날짜 이동':'')); reloadData(()=>openInv(id)); })

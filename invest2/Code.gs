@@ -84,7 +84,7 @@ function build_() {
       start: ymd_(r[5]), end: ymd_(r[6]), payDay: num_(r[7]), bonus: num_(r[8]) || 0,
       investee: r[9], corpNo: String(r[10] || ''), guarantor: r[11],
       docName: r[12], docUrl: r[13], doc2Url: r[14], memo: r[15],
-      principal0: num_(r[16]), deposit: ymd_(r[18])
+      principal0: num_(r[16]), deposit: ymd_(r[18]), noticeUrl: String(r[19] || '')
     };
   });
   const cond = rows_('조건이력').map(function (r) {
@@ -237,6 +237,14 @@ function generateSchedule() {
     bust_();
     lock.releaseLock();
   }
+}
+
+/** 투자목록 T열(프로젝트 공지 URL)이 없으면 만든다. */
+const NOTICE_COL = 20;
+function ensureNoticeCol_(sh) {
+  if (sh.getMaxColumns() < NOTICE_COL) sh.insertColumnsAfter(sh.getMaxColumns(), NOTICE_COL - sh.getMaxColumns());
+  const h = sh.getRange(1, NOTICE_COL);
+  if (!h.getValue()) h.setValue('프로젝트공지URL');
 }
 
 /** A열 기준 마지막 데이터 행 (배열 수식이 있는 시트는 getLastRow가 빈 줄까지 센다) */
@@ -421,6 +429,11 @@ function addInvestment(p) {
       pending ? (PENDING_MARK + (p.memo ? ' ' + p.memo : '')) : (p.memo || ''), principal
     ]]);
     invSh.getRange(invLast + 1, 11).setNumberFormat('@').setValue(p.corpNo || '');
+    if (p.noticeUrl) {
+      if (!/^https?:\/\//.test(p.noticeUrl)) throw new Error('프로젝트 공지 URL은 https:// 로 시작해야 합니다.');
+      ensureNoticeCol_(invSh);
+      invSh.getRange(invLast + 1, NOTICE_COL).setValue(p.noticeUrl);
+    }
     if (p.deposit) invSh.getRange(invLast + 1, 19).setValue(toDate_(p.deposit)); // S열: 투자입금일
 
     const condSh = ss.getSheetByName('조건이력');
@@ -806,6 +819,20 @@ function updateInvestment(id, p) {
     sh.getRange(row, 12, 1, 5).setValues([[p.guarantor || '', p.docName || '', p.docUrl || '', p.doc2Url || '', p.memo || '']]); // L~P
     sh.getRange(row, 17).setValue(num(p.principal0));                                                // Q
     sh.getRange(row, 19).setValue(dt(p.deposit));                                                     // S
+
+    // 프로젝트 공지 URL (같은 프로젝트명의 다른 투자건에도 적용 가능)
+    const notice = String(p.noticeUrl || '').trim();
+    if (notice && !/^https?:\/\//.test(notice)) throw new Error('프로젝트 공지 URL은 https:// 로 시작해야 합니다.');
+    if (notice || sh.getMaxColumns() >= NOTICE_COL) {
+      ensureNoticeCol_(sh);
+      sh.getRange(row, NOTICE_COL).setValue(notice);
+      let same = 0;
+      if (p.applyAll) {
+        for (let i = 0; i < vals.length; i++) {
+          if (i !== ir && vals[i][1] === old[1]) { sh.getRange(i + 2, NOTICE_COL).setValue(notice); same++; }
+        }
+      }
+    }
 
     let moved = 0;
     if (p.end && oldEnd && p.end !== oldEnd) {
