@@ -557,7 +557,7 @@ function renderList(){
     <td><span class="dot" style="background:${colorOf[v.investor]}"></span>${esc(v.investor)}</td>
     <td class="n">${won(c.principal)}</td><td class="n">${c.rate?(c.rate*100).toFixed(1)+'%':'-'}</td>
     <td>${kdateY(v.start)}</td><td>${kdateY(v.end)}</td><td>${v.payDay?('매월 '+v.payDay+'일'):'계약별'}</td>
-    <td style="white-space:nowrap">${v.end?`<button class="btn sm js-extend" data-id="${esc(v.id)}">연장</button>`:''}${!v.end||!v.docUrl?` <button class="btn sm ${v.end?'':'primary'} js-contract" data-id="${esc(v.id)}">계약서 연결</button>`:''}</td>
+    <td style="white-space:nowrap">${v.end?`<button class="btn sm js-extend" data-id="${esc(v.id)}">연장</button>`:''}${!v.end||!v.docUrl||extNoDoc(v.id)?` <button class="btn sm ${v.end?'':'primary'} js-contract" data-id="${esc(v.id)}">계약서 연결</button>`:''}</td>
     <td>${v.docUrl?`<a href="${esc(v.docUrl)}" target="_blank">계약서</a>`:'<span class="muted">없음</span>'}${v.doc2Url?` · <a href="${esc(v.doc2Url)}" target="_blank">추가</a>`:''}${extCount(v.id)?` <span class="muted" style="font-size:11px">(연장 ${extCount(v.id)}회)</span>`:''}</td>
     <td class="cd">${condTagsHtml(v)||'<span class="muted">-</span>'}</td></tr>`; };
   let out='';
@@ -731,6 +731,7 @@ function openInv(id){
 const SS = '/' + '/'; // HtmlService가 문자열 안의 이중 슬래시를 주석으로 오인하지 않도록 나눠 쓴다
 const CONTRACT_FOLDER = 'https:' + SS + 'drive.google.com/drive/folders/1YU79DOdbz2GgtSfPLHZLHgeWehdttxgI';
 function extOf(id){ return (D.ext||[]).filter(e=>e.id===id).sort((a,b)=>a.extDate.localeCompare(b.extDate)); }
+function extNoDoc(id){ const l=extOf(id); return l.length && !l[l.length-1].newDocUrl; }
 function extCount(id){ return extOf(id).length; }
 function pct(r){ return r==null?'-':(r*100).toFixed(1)+'%'; }
 function extHistHtml(id){
@@ -750,6 +751,7 @@ function openExtend(id){
     <div class="row" style="justify-content:space-between"><b>만기 연장</b><button class="btn js-close">닫기</button></div>
     <h3 style="margin-top:8px">${esc(v.name)}</h3>
     <div class="muted"><span class="dot" style="background:${colorOf[v.investor]}"></span>${esc(v.investor)} · ${esc(v.id)} · 현재 ${esc(v.start)} ~ ${esc(v.end)} · ${won(c.principal)}원 · ${pct(c.rate)}</div>
+    ${extNoDoc(id)?`<div style="margin-top:10px;padding:8px 10px;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;font-size:13px">⚠ 이미 연장 처리(${esc(extOf(id).slice(-1)[0].extDate)} → ${esc(extOf(id).slice(-1)[0].newEnd)})되었고 연장 계약서가 아직 없습니다. 계약서만 추가하려면 <button class="btn sm primary js-contract" data-id="${esc(id)}">연장 계약서 추가</button> 를 누르세요. (새로 연장하면 연장 기록이 하나 더 생깁니다)</div>`:''}
     <div class="fgrid" style="margin-top:14px">
       <div><label>연장일 (기존 만기일)</label><input type="date" id="xExt" value="${esc(v.end)}"></div>
       <div><label>새 만기일</label><input type="date" id="xEnd" value="${defEnd}"></div>
@@ -863,9 +865,10 @@ function openContract(id, url, auto){
   $('#modal').className='modal';
   const c = condAt(id, '9999-12-31') || {};
   const hasSch = D.sch.some(s=>s.id===id);
-  openContract.cur = { v, c, hasSch, r:null };
+  const extMode = !!extNoDoc(id);
+  openContract.cur = { v, c, hasSch, extMode, lastExt: extMode?extOf(id).slice(-1)[0]:null, r:null };
   $('#modal').innerHTML = `
-    <div class="row" style="justify-content:space-between"><b>계약서 연결</b><button class="btn js-close">닫기</button></div>
+    <div class="row" style="justify-content:space-between"><b>${extMode?'연장 계약서 추가':'계약서 연결'}</b><button class="btn js-close">닫기</button></div>
     <h3 style="margin-top:8px">${esc(v.name)} <span class="muted" style="font-weight:400">${esc(v.nick||'')}</span></h3>
     <div class="muted"><span class="dot" style="background:${colorOf[v.investor]}"></span>${esc(v.investor)} · ${esc(v.id)} · 입금일 ${esc(v.deposit||v.start)} · ${won(v.principal0)}원 · ${pct(c.rate)}</div>
     <div style="margin-top:12px"><label>계약서 PDF 링크 (구글 드라이브에서 '링크 복사' 후 붙여넣기)</label>
@@ -892,7 +895,7 @@ function cExtraRow(date, amt, memo){
   d.querySelectorAll('input').forEach(el=>el.addEventListener('input', contractCheck));
 }
 function contractForm(){
-  const { v, c, hasSch, r } = openContract.cur;
+  const { v, c, hasSch, extMode, lastExt, r } = openContract.cur;
   const P = v.principal0 || c.principal || r.principal || 0;
   const rateIn = c.rate!=null ? +(c.rate*100).toFixed(2) : '';
   const start = r.start || v.start;
@@ -906,7 +909,9 @@ function contractForm(){
     <div class="muted" style="font-size:12px">계약서 <b>${esc(r.fileName||'')}</b>에서 읽은 내용입니다. 틀린 곳은 고친 뒤 저장하세요.</div>
     <div id="cWarn"></div>
     <div class="fgrid" style="margin-top:10px">
-      ${hasSch ? `<div class="full muted" style="font-size:12px">이 투자는 이미 입금 일정이 있어 <b>피투자자·보증인·계약서 정보만</b> 채웁니다. (기간·이율 변경은 '연장'을 이용하세요)</div>` : `
+      ${extMode ? `<div class="full muted" style="font-size:12px">이미 처리된 연장(${esc(lastExt.extDate)} → 만기 ${esc(lastExt.newEnd)})에 계약서를 붙이고 내용만 확인·보완합니다. <b>새 연장은 만들지 않습니다.</b></div>
+      <div><label>연장 만기일 (계약서)</label><input type="date" id="cEnd" value="${esc(r.end||lastExt.newEnd)}"></div>
+      <div class="full"><label>단기 이자 일정 · 지급일 · 금액 · 메모 (이미 있는 날짜는 건너뜀)</label><div id="cExtra"></div><button class="btn sm js-cadd" type="button" style="margin-top:6px">+ 추가</button></div>` : hasSch ? `<div class="full muted" style="font-size:12px">이 투자는 이미 입금 일정이 있어 <b>피투자자·보증인·계약서 정보만</b> 채웁니다. (기간·이율 변경은 '연장'을 이용하세요)</div>` : `
       <div><label>투자시작일 (계약서)</label><input type="date" id="cStart" value="${esc(start)}"></div>
       <div><label>만기일 (원금 지급일)</label><input type="date" id="cEnd" value="${esc(r.end||'')}"></div>
       <div><label>구분</label><select id="cKind"><option value="장기"${kind!=='단기'?' selected':''}>장기 (매월 이자)</option><option value="단기"${kind==='단기'?' selected':''}>단기 (계약별 이자)</option></select></div>
@@ -918,16 +923,20 @@ function contractForm(){
       <div class="full preview" id="cPreview"></div>
       <details class="full"><summary class="muted" style="font-size:12px;cursor:pointer">계약서에서 읽은 글자 보기</summary><pre style="white-space:pre-wrap;font-size:11px;max-height:220px;overflow:auto;background:#f8fafc;padding:8px;border-radius:6px">${esc(r.text||'')}</pre></details>
     </div>
-    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn js-close">취소</button><button class="btn primary js-capply">${hasSch?'정보 저장':'저장하고 일정 만들기'}</button></div>`;
-  if (!hasSch) {
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn js-close">취소</button><button class="btn primary js-capply">${extMode?'연장 계약서 저장':hasSch?'정보 저장':'저장하고 일정 만들기'}</button></div>`;
+  if (extMode) {
+    (r.extra||[]).forEach(x=>cExtraRow(x.date, Math.round(P*x.pct/100), x.memo));
+    $$('#cBody input').forEach(el=>el.addEventListener('input', contractCheck));
+  } else if (!hasSch) {
     (r.extra||[]).forEach(x=>cExtraRow(x.date, Math.round(P*x.pct/100), x.memo));
     $$('#cBody input, #cBody select').forEach(el=>el.addEventListener('input', contractCheck));
   }
   contractCheck();
 }
 function cForm(){
-  const { v, hasSch, r } = openContract.cur;
+  const { v, hasSch, extMode, r } = openContract.cur;
   const f = { id:v.id, docUrl:r.url, docName:$('#cDocName').value.trim(), investee:$('#cInvestee').value.trim(), corpNo:$('#cCorp').value.trim(), guarantor:$('#cGuar').value.trim() };
+  if (extMode) return Object.assign(f, { newEnd:$('#cEnd').value, extra: $$('#cExtra .cx').map(d=>({date:d.querySelector('.cxd').value, amount:Number(d.querySelector('.cxa').value), memo:d.querySelector('.cxm').value.trim()})).filter(x=>x.date&&x.amount>0) });
   if (hasSch) return f;
   const kind = $('#cKind').value;
   return Object.assign(f, { start:$('#cStart').value, end:$('#cEnd').value, kind,
@@ -937,15 +946,19 @@ function cForm(){
     extra: $$('#cExtra .cx').map(d=>({date:d.querySelector('.cxd').value, amount:Number(d.querySelector('.cxa').value), memo:d.querySelector('.cxm').value.trim()})).filter(x=>x.date&&x.amount>0) });
 }
 function contractCheck(){
-  const { v, c, hasSch, r } = openContract.cur;
+  const { v, c, hasSch, extMode, lastExt, r } = openContract.cur;
   const W = [], L = [];
   if (r.principal && v.principal0 && r.principal!==v.principal0) W.push(`투자금이 다릅니다: 입력 ${won(v.principal0)}원 / 계약서 ${won(r.principal)}원`);
   if (r.investorName && r.investorName!==v.investor) W.push(`투자자 이름이 다릅니다: 입력 ${esc(v.investor)} / 계약서 ${esc(r.investorName)}`);
   if (r.start && v.deposit && r.start < v.deposit) W.push(`계약서 투자시작일(${esc(r.start)})이 입금일(${esc(v.deposit)})보다 빠릅니다. 날짜를 확인해 주세요.`);
+  if (extMode && r.end && r.end!==lastExt.newEnd) W.push(`계약서 만기(${esc(r.end)})가 기존 연장 기록(${esc(lastExt.newEnd)})과 다릅니다. 저장하면 기록·원금상환 일정 날짜를 계약서에 맞춥니다.`);
   if (!hasSch && r.kind==='장기' && r.rate!=null && c.rate!=null && Math.abs(r.rate-c.rate*100)>0.001) W.push(`연이율이 다릅니다: 입력 ${pct(c.rate)} / 계약서 ${r.rate}% (계약서 이율로 채웠습니다)`);
   (r.warn||[]).forEach(k=>W.push(({start:'투자일',end:'만기일',principal:'투자금'})[k]+'을(를) 계약서에서 찾지 못했습니다. 직접 입력해 주세요.'));
   $('#cWarn').innerHTML = W.length ? `<div style="margin-top:8px;padding:8px 10px;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;font-size:13px">${W.map(w=>'⚠ '+w).join('<br>')}</div>` : '';
-  if (!hasSch) {
+  if (extMode) {
+    const f = cForm();
+    L.push(`연장 계약서를 기존 연장 기록에 연결합니다. 만기 <b>${esc(f.newEnd||'-')}</b>`+(f.extra.length?` · 단기이자 추가 후보 ${f.extra.length}건: ${f.extra.map(x=>esc(x.date)+' '+won(x.amount)+'원').join(', ')}`:''));
+  } else if (!hasSch) {
     const f = cForm();
     $$('.js-clong').forEach(e=>e.hidden = f.kind!=='장기');
     if (!f.start || !f.end || f.end<=f.start) L.push('<span style="color:var(--red)">만기일은 투자일 이후여야 합니다.</span>');
@@ -1041,7 +1054,16 @@ document.addEventListener('click', e=>{
   if (t.matches('.js-cadd')) { cExtraRow('', '', ''); return contractCheck(); }
   if (t.matches('.js-cdel')) { t.closest('.cx').remove(); return contractCheck(); }
   if (t.matches('.js-capply')) {
-    const f = cForm(), {hasSch} = openContract.cur;
+    const f = cForm(), {hasSch, extMode} = openContract.cur;
+    if (extMode) {
+      if (!f.newEnd) return toast('연장 만기일을 확인해 주세요');
+      t.disabled = true; t.textContent = '저장 중…';
+      google.script.run
+        .withSuccessHandler(r=>{ const o=JSON.parse(r); closeModal(); toast('연장 계약서 저장 완료'+(o.added?' · 단기이자 '+o.added+'건 추가':'')+(o.moved?' · 일정 '+o.moved+'건 날짜 조정':'')); reloadData(); })
+        .withFailureHandler(err=>{ t.disabled=false; t.textContent='연장 계약서 저장'; toast('저장 실패: '+err.message); })
+        .attachExtensionDoc(f);
+      return;
+    }
     if (!hasSch) {
       if (!f.start || !f.end || f.end<=f.start) return toast('투자일·만기일을 확인해 주세요');
       if (f.rate==='') return toast('연이율을 입력해 주세요');

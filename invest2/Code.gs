@@ -855,3 +855,78 @@ function updateInvestment(id, p) {
     lock.releaseLock();
   }
 }
+
+/* ================= 연장 계약서 추가 (연장 처리 후 계약서를 나중에 받은 경우) ================= */
+/**
+ * 이미 처리된 마지막 연장 기록에 계약서를 붙이고 계약서 내용(만기·단기이자 일정)으로 보완한다.
+ * 새 연장 기록·조건이력은 만들지 않는다.
+ * p: { id, docUrl, docName, newEnd('yyyy-MM-dd', 선택), investee, corpNo, guarantor, extra: [{date, amount, memo}] }
+ */
+function attachExtensionDoc(p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (!p.docUrl) throw new Error('계약서 링크가 없습니다.');
+    const ss = ss_();
+    const ext = ss.getSheetByName('연장이력');
+    if (!ext) throw new Error('연장 기록이 없습니다.');
+    const el = lastDataRow_(ext);
+    const ev = el > 1 ? ext.getRange(2, 1, el - 1, 15).getValues() : [];
+    let er = -1;
+    for (let i = 0; i < ev.length; i++) if (ev[i][0] === p.id) er = i;   // 이 투자의 마지막 연장
+    if (er < 0) throw new Error('이 투자의 연장 기록이 없습니다: ' + p.id);
+    const row = er + 2, oldNewEnd = ymd_(ev[er][3]);
+
+    // 연장이력: 새 계약서 정보
+    ext.getRange(row, 12, 1, 2).setValues([[p.docName || '연장 계약서', p.docUrl]]);
+
+    // 투자목록: 현재 계약서 갱신 + 비어 있는 정보만 채움
+    const invSh = ss.getSheetByName('투자목록');
+    const il = lastDataRow_(invSh);
+    const iv = invSh.getRange(2, 1, Math.max(1, il - 1), 19).getValues();
+    let ir = -1;
+    for (let i = 0; i < iv.length; i++) if (iv[i][0] === p.id) { ir = i; break; }
+    if (ir < 0) throw new Error('투자를 찾을 수 없습니다: ' + p.id);
+    const irow = ir + 2, cur = iv[ir];
+    invSh.getRange(irow, 13, 1, 2).setValues([[p.docName || '연장 계약서', p.docUrl]]);
+    if (p.investee && !cur[9]) invSh.getRange(irow, 10).setValue(p.investee);
+    if (p.corpNo && !cur[10]) invSh.getRange(irow, 11).setNumberFormat('@').setValue(p.corpNo);
+    if (p.guarantor && !cur[11]) invSh.getRange(irow, 12).setValue(p.guarantor);
+
+    // 계약서의 만기(원금 지급일)가 기록과 다르면 기록·일정의 날짜를 맞춘다
+    let moved = 0;
+    const schSh = ss.getSheetByName('입금일정');
+    if (p.newEnd && oldNewEnd && p.newEnd !== oldNewEnd) {
+      ext.getRange(row, 4).setValue(toDate_(p.newEnd));
+      invSh.getRange(irow, 7).setValue(toDate_(p.newEnd));
+      const n = lastDataRow_(schSh) - 1;
+      const sch = n > 0 ? schSh.getRange(2, 1, n, 7).getValues() : [];
+      for (let i = 0; i < sch.length; i++) {
+        const r = sch[i];
+        if (r[1] !== p.id || r[6] === true) continue;
+        if ((r[2] === '원금상환' || r[2] === '추가이자') && ymd_(r[3]) === oldNewEnd) { schSh.getRange(i + 2, 4).setValue(toDate_(p.newEnd)); moved++; }
+      }
+    }
+
+    // 단기이자 일정 보완 (같은 날짜가 이미 있으면 건너뜀)
+    const n2 = lastDataRow_(schSh) - 1;
+    const all = n2 > 0 ? schSh.getRange(2, 1, n2, 4).getValues() : [];
+    const have = {}; let maxN = 0;
+    all.forEach(function (r) {
+      const k = parseInt(String(r[0]).replace(/\D/g, ''), 10); if (k > maxN) maxN = k;
+      if (r[1] === p.id && r[2] === '단기이자') have[ymd_(r[3])] = true;
+    });
+    const add = [];
+    (p.extra || []).forEach(function (x) {
+      if (!x.date || !(Number(x.amount) > 0) || have[x.date]) return;
+      have[x.date] = true; maxN++;
+      add.push(['S' + ('0000' + maxN).slice(-4), p.id, '단기이자', toDate_(x.date), '', Number(x.amount), false, '', '', x.memo || '']);
+    });
+    if (add.length) schSh.getRange(lastDataRow_(schSh) + 1, 1, add.length, 10).setValues(add);
+    SpreadsheetApp.flush();
+    return JSON.stringify({ ok: true, added: add.length, moved: moved });
+  } finally {
+    bust_();
+    lock.releaseLock();
+  }
+}
