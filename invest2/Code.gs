@@ -930,3 +930,100 @@ function attachExtensionDoc(p) {
     lock.releaseLock();
   }
 }
+
+/* ================= 이율·원금 조건 추가/수정/삭제 ================= */
+/**
+ * p: { id, origFrom('yyyy-MM-dd', 비우면 새로 추가), from, principal, rate(소수), note }
+ * 입금일정의 이율·예상금액은 조건이력을 참조하는 수식이라 저장하면 자동으로 다시 계산된다.
+ */
+function saveCondition(p) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (!p.id) throw new Error('투자ID가 없습니다.');
+    if (!p.from) throw new Error('적용 시작일을 입력해 주세요.');
+    const principal = Number(p.principal), rate = Number(p.rate);
+    if (!(principal > 0)) throw new Error('원금을 입력해 주세요.');
+    if (!(rate >= 0) || p.rate === '' || p.rate == null) throw new Error('연이율을 입력해 주세요.');
+    const sh = ss_().getSheetByName('조건이력');
+    const last = lastDataRow_(sh);
+    const vals = last > 1 ? sh.getRange(2, 1, last - 1, 5).getValues() : [];
+    let hit = -1, dup = -1;
+    for (let i = 0; i < vals.length; i++) {
+      if (vals[i][0] !== p.id) continue;
+      const f = ymd_(vals[i][1]);
+      if (p.origFrom && f === p.origFrom) hit = i;
+      else if (f === p.from) dup = i;
+    }
+    if (dup >= 0) throw new Error('같은 적용 시작일의 조건이 이미 있습니다. 그 줄을 수정해 주세요.');
+    const row = [p.id, toDate_(p.from), principal, rate, p.note || ''];
+    if (hit >= 0) sh.getRange(hit + 2, 1, 1, 5).setValues([row]);
+    else { if (p.origFrom) throw new Error('수정할 조건을 찾지 못했습니다.'); sh.getRange(last + 1, 1, 1, 5).setValues([row]); }
+    SpreadsheetApp.flush();
+    return JSON.stringify({ ok: true });
+  } finally {
+    bust_();
+    lock.releaseLock();
+  }
+}
+
+function deleteCondition(id, from) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = ss_().getSheetByName('조건이력');
+    const last = lastDataRow_(sh);
+    const vals = last > 1 ? sh.getRange(2, 1, last - 1, 2).getValues() : [];
+    let n = 0, hit = -1;
+    for (let i = 0; i < vals.length; i++) if (vals[i][0] === id) { n++; if (ymd_(vals[i][1]) === from) hit = i; }
+    if (hit < 0) throw new Error('삭제할 조건을 찾지 못했습니다.');
+    if (n <= 1) throw new Error('마지막 남은 조건은 삭제할 수 없습니다. 값을 수정해 주세요.');
+    sh.deleteRow(hit + 2);
+    SpreadsheetApp.flush();
+    return JSON.stringify({ ok: true });
+  } finally {
+    bust_();
+    lock.releaseLock();
+  }
+}
+
+/* ================= 계약서 미등록 투자 삭제 ================= */
+/** 만기일이 없는(계약서 미등록) 투자만 삭제한다. 입금 확인된 일정이 있으면 거부. */
+function deleteInvestment(id) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ss_();
+    const inv = ss.getSheetByName('투자목록');
+    const il = lastDataRow_(inv);
+    const iv = inv.getRange(2, 1, Math.max(1, il - 1), 19).getValues();
+    let ir = -1;
+    for (let i = 0; i < iv.length; i++) if (iv[i][0] === id) { ir = i; break; }
+    if (ir < 0) throw new Error('투자를 찾을 수 없습니다: ' + id);
+    if (iv[ir][6]) throw new Error('계약서가 등록된(만기일이 있는) 투자는 삭제할 수 없습니다.');
+    const sch = ss.getSheetByName('입금일정');
+    const sl = lastDataRow_(sch);
+    const sv = sl > 1 ? sch.getRange(2, 1, sl - 1, 7).getValues() : [];
+    for (let i = 0; i < sv.length; i++) if (sv[i][1] === id && sv[i][6] === true) throw new Error('입금 확인된 일정이 있어 삭제할 수 없습니다.');
+    const delRows = function (sh, col, last) {
+      if (!sh || last < 2) return 0;
+      const ids = sh.getRange(2, col, last - 1, 1).getValues();
+      let n = 0;
+      for (let i = ids.length - 1; i >= 0; i--) if (ids[i][0] === id) { sh.deleteRow(i + 2); n++; }
+      return n;
+    };
+    const cond = ss.getSheetByName('조건이력');
+    delRows(sch, 2, sl);
+    delRows(cond, 1, lastDataRow_(cond));
+    const ext = ss.getSheetByName('연장이력');
+    if (ext) delRows(ext, 1, lastDataRow_(ext));
+    const acc = ss.getSheetByName('적립설정');
+    if (acc) delRows(acc, 1, lastDataRow_(acc));
+    inv.deleteRow(ir + 2);
+    SpreadsheetApp.flush();
+    return JSON.stringify({ ok: true });
+  } finally {
+    bust_();
+    lock.releaseLock();
+  }
+}

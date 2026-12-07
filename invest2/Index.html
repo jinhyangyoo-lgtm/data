@@ -326,7 +326,7 @@ function isExtended(v){
   return extCount(v.id)>0 || /연장/.test((v.name||'')+(v.nick||'')+(v.docName||'')) || D.cond.some(c=>c.id===v.id && /연장/.test(c.note||''));
 }
 function invStatus(inv){
-  if (!inv.end) return '계약서 대기';
+  if (!inv.end) return '계약서 미등록';
   if (inv.end < D.today) return '종료';
   const days = (pd(inv.end)-pd(D.today))/86400000;
   return days<=60 ? '만기임박' : '진행';
@@ -402,7 +402,7 @@ function renderDash(){
   D.inv.forEach(v=>{ if((!curInvestor||v.investor===curInvestor) && v.start<=D.today && (!v.end || v.end>=D.today)){ const c=condAt(v.id,D.today)||condAt(v.id,'9999-12-31'); if(c) active+=c.principal; } });
   const pend = D.inv.filter(v=>!v.end && (!curInvestor||v.investor===curInvestor));
   $('#pendBox').hidden = !pend.length;
-  $('#pendBox').innerHTML = pend.length ? `<b>계약서 대기 ${pend.length}건</b> <span class="muted" style="font-size:12px">계약서 PDF 링크를 연결하면 만기일·이자 일정·피투자자 정보가 자동으로 채워집니다.</span><div class="row" style="margin-top:8px;flex-wrap:wrap">${pend.map(v=>`<button class="btn sm primary js-contract" data-id="${esc(v.id)}">${esc(v.nick||v.name)} · ${esc(v.investor)} · ${won(v.principal0)}원 → 계약서 연결</button>`).join('')}</div>` : '';
+  $('#pendBox').innerHTML = pend.length ? `<b>계약서 미등록 ${pend.length}건</b> <span class="muted" style="font-size:12px">계약서 PDF 링크를 연결하면 만기일·이자 일정·피투자자 정보가 자동으로 채워집니다.</span><div class="row" style="margin-top:8px;flex-wrap:wrap">${pend.map(v=>`<button class="btn sm primary js-contract" data-id="${esc(v.id)}">${esc(v.nick||v.name)} · ${esc(v.investor)} · ${won(v.principal0)}원 → 계약서 연결</button>`).join('')}</div>` : '';
   $('#kpis').innerHTML = [
     ['이번 달 예정 수익', won(exp), prof.length+'건'],
     ['입금 확인', won(rec), (exp?Math.round(rec/exp*100):0)+'%', 'green'],
@@ -552,12 +552,12 @@ function renderList(){
   }[mode];
   const head = '<tr><th>상태</th><th>프로젝트</th><th>투자자</th><th class="n">현재원금</th><th class="n">이율</th><th>시작일</th><th>만기일</th><th>지급일</th><th></th><th>계약서</th><th>추가 조건</th></tr>';
   const row = v=>{ const c=condAt(v.id,D.today)||condAt(v.id,'9999-12-31')||{}; const st=invStatus(v);
-    return `<tr class="js-inv" data-id="${esc(v.id)}"><td><span class="badge ${st==='종료'?'':st==='만기임박'||st==='계약서 대기'?'st-금액차이':'st-완료'}">${st}</span></td>
+    return `<tr class="js-inv" data-id="${esc(v.id)}"><td><span class="badge ${st==='종료'?'':st==='만기임박'||st==='계약서 미등록'?'st-금액차이':'st-완료'}">${st}</span></td>
     <td><b>${esc(v.name)}</b>${v.noticeUrl?` <a href="${esc(v.noticeUrl)}" target="_blank" title="프로젝트 공지 열기" style="font-size:12px">공지↗</a>`:''}${isExtended(v)?' <span class="badge st-금액차이" style="font-size:11px">연장</span>':''}<div class="muted" style="font-size:12px">${esc(v.id)} ${esc(v.nick||'')}</div></td>
     <td><span class="dot" style="background:${colorOf[v.investor]}"></span>${esc(v.investor)}</td>
     <td class="n">${won(c.principal)}</td><td class="n">${c.rate?(c.rate*100).toFixed(1)+'%':'-'}</td>
     <td>${kdateY(v.start)}</td><td>${kdateY(v.end)}</td><td>${v.payDay?('매월 '+v.payDay+'일'):'계약별'}</td>
-    <td style="white-space:nowrap">${v.end?`<button class="btn sm js-extend" data-id="${esc(v.id)}">연장</button>`:''}${!v.end||!v.docUrl||extNoDoc(v.id)?` <button class="btn sm ${v.end?'':'primary'} js-contract" data-id="${esc(v.id)}">계약서 연결</button>`:''}</td>
+    <td style="white-space:nowrap">${v.end?`<button class="btn sm js-extend" data-id="${esc(v.id)}">연장</button>`:''}${!v.end||!v.docUrl||extNoDoc(v.id)?` <button class="btn sm ${v.end?'':'primary'} js-contract" data-id="${esc(v.id)}">계약서 연결</button>`:''}${!v.end?` <button class="btn sm js-delinv" data-id="${esc(v.id)}">삭제</button>`:''}</td>
     <td>${v.docUrl?`<a href="${esc(v.docUrl)}" target="_blank">계약서</a>`:'<span class="muted">없음</span>'}${v.doc2Url?` · <a href="${esc(v.doc2Url)}" target="_blank">추가</a>`:''}${extCount(v.id)?` <span class="muted" style="font-size:11px">(연장 ${extCount(v.id)}회)</span>`:''}</td>
     <td class="cd">${condTagsHtml(v)||'<span class="muted">-</span>'}</td></tr>`; };
   let out='';
@@ -566,7 +566,7 @@ function renderList(){
     const list = base.filter(v=>grp(v)===kind).sort(cmp);
     if (kind==='대기' && !list.length) return;
     const pc = list.reduce((s,v)=>{ const c=invStatus(v)==='종료'?null:(condAt(v.id,D.today)||condAt(v.id,'9999-12-31')); return s+(c?c.principal:0); },0);
-    out += `<h3 style="margin:18px 0 8px;font-size:15px">${kind==='대기'?'계약서 대기':kind+' 투자'} <span class="muted" style="font-weight:400;font-size:12px">${kind==='대기'?'(계약서를 연결하면 만기·이자 일정이 만들어집니다)':kind==='단기'?'(1년 미만)':'(1년 이상)'}</span> <span class="muted" style="font-weight:400;font-size:13px">${list.length}건 · 운용 중 원금 ${won(pc)}원</span></h3>`;
+    out += `<h3 style="margin:18px 0 8px;font-size:15px;${kind==='대기'?'padding:8px 10px;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;color:#c2410c':''}">${kind==='대기'?'계약서 미등록':kind+' 투자'} <span class="muted" style="font-weight:400;font-size:12px">${kind==='대기'?'(계약서를 연결하면 만기·이자 일정이 만들어집니다)':kind==='단기'?'(1년 미만)':'(1년 이상)'}</span> <span class="muted" style="font-weight:400;font-size:13px">${list.length}건 · 운용 중 원금 ${won(pc)}원</span></h3>`;
     if(!list.length){ out+='<p class="muted">해당 투자가 없습니다.</p>'; return; }
     let h=head, lastM='';
     list.forEach(v=>{
@@ -628,7 +628,7 @@ function renderAcc(){
       if (accOpen[r.id]) h += `<tr class="ledger"><td colspan="7">${ledgerTable(r.id)}</td></tr>`; });
     h += '</table></div></div>';
   } else h += '<div class="card"><p class="muted" style="margin:0">적립 중인 투자가 없습니다. 아래 목록에서 투자를 눌러 상세 화면의 \'이자 수령 방식\'을 적립으로 바꾸세요.</p></div>';
-  const cash = D.inv.filter(v=>invStatus(v)!=='종료' && invStatus(v)!=='계약서 대기' && !(accMap[v.id]&&accMap[v.id].mode==='적립') && (!curInvestor||v.investor===curInvestor));
+  const cash = D.inv.filter(v=>invStatus(v)!=='종료' && invStatus(v)!=='계약서 미등록' && !(accMap[v.id]&&accMap[v.id].mode==='적립') && (!curInvestor||v.investor===curInvestor));
   h += `<div class="card"><h2>현금 수령 중인 운용 투자 <span class="muted" style="font-weight:400;font-size:12px">${cash.length}건 · 눌러서 적립으로 전환</span></h2><div class="tablewrap"><table><tr><th>프로젝트</th><th>투자자</th><th class="n">현재원금</th><th>만기일</th></tr>${cash.map(v=>{ const c=condAt(v.id,D.today)||condAt(v.id,'9999-12-31')||{}; return `<tr class="js-inv" data-id="${esc(v.id)}"><td>${kbHtml(v)}${esc(shortName(v))} <span class="muted" style="font-size:12px">${esc(v.id)}</span></td><td><span class="dot" style="background:${colorOf[v.investor]||'#999'}"></span>${esc(v.investor)}</td><td class="n">${won(c.principal)}</td><td>${v.end?kdateY(v.end):'-'}</td></tr>`; }).join('')||'<tr><td colspan="4" class="muted">없음</td></tr>'}</table></div></div>`;
   $('#v-acc').innerHTML = h;
 }
@@ -694,7 +694,7 @@ function openInv(id){
   const ct = condTags(v);
   $('#modal').className = 'modal wide';
   $('#modal').innerHTML = `
-    <div class="row" style="justify-content:space-between"><span><span class="badge ${st==='종료'?'':st==='만기임박'||st==='계약서 대기'?'st-금액차이':'st-완료'}">${st}</span> ${kbHtml(v)}${isExtended(v)?'<span class="badge st-금액차이">연장</span>':''}</span><span><button class="btn primary js-iedit" data-id="${esc(v.id)}">수정</button> <button class="btn js-close">닫기</button></span></div>
+    <div class="row" style="justify-content:space-between"><span><span class="badge ${st==='종료'?'':st==='만기임박'||st==='계약서 미등록'?'st-금액차이':'st-완료'}">${st}</span> ${kbHtml(v)}${isExtended(v)?'<span class="badge st-금액차이">연장</span>':''}</span><span><button class="btn primary js-iedit" data-id="${esc(v.id)}">수정</button> <button class="btn js-close">닫기</button></span></div>
     <h3 style="margin-top:8px">${esc(v.name)} <span class="muted" style="font-weight:400">${esc(v.nick||'')}</span></h3>
     <div class="muted"><span class="dot" style="background:${colorOf[v.investor]}"></span>${esc(v.investor)} · ${esc(v.id)}</div>
     ${ct.length?`<div class="note"><b>기본이율 외 조건</b><br>${ct.map(x=>'· '+esc(x.full)).join('<br>')}</div>`:''}
@@ -718,11 +718,12 @@ function openInv(id){
     ${accSectionHtml(v)}
     <h3 style="font-size:14px;margin:14px 0 6px">연장 정보</h3>
     ${exh || '<div class="muted">연장 내역 없음</div>'}
-    <h3 style="font-size:14px;margin:14px 0 6px">원금·이율 변경 이력</h3>
-    <div class="tablewrap"><table><tr><th>적용 시작일</th><th class="n">원금</th><th class="n">연이율</th><th>비고</th></tr>${hist.map(x=>`<tr><td>${esc(x.from)}</td><td class="n">${won(x.principal)}</td><td class="n">${pct(x.rate)}</td><td>${esc(x.note||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">없음</td></tr>'}</table></div>
+    <h3 style="font-size:14px;margin:14px 0 6px">원금·이율 변경 이력 <span class="muted" style="font-weight:400;font-size:12px">이율이 바뀌면 '+ 조건 추가'로 적용 시작일과 새 이율을 입력하세요</span></h3>
+    <div class="tablewrap"><table><tr><th>적용 시작일</th><th class="n">원금</th><th class="n">연이율</th><th>비고</th><th></th></tr>${hist.map(x=>`<tr><td>${esc(x.from)}</td><td class="n">${won(x.principal)}</td><td class="n">${pct(x.rate)}</td><td>${esc(x.note||'')}</td><td style="white-space:nowrap"><button class="btn sm js-cedit" data-id="${esc(id)}" data-from="${esc(x.from)}">수정</button> ${hist.length>1?`<button class="btn sm js-cdelc" data-id="${esc(id)}" data-from="${esc(x.from)}">삭제</button>`:''}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">없음</td></tr>'}</table></div>
+    <div id="condForm" style="margin-top:6px"><button class="btn sm js-cedit" data-id="${esc(id)}" data-from="">+ 조건(이율) 추가</button></div>
     <h3 style="font-size:14px;margin:14px 0 6px">입금 일정 <span class="muted" style="font-weight:400;font-size:12px">${sch.length}건 · 눌러서 수정</span></h3>
     <div class="tablewrap" style="max-height:280px;overflow:auto"><table><tr><th>지급일</th><th>유형</th><th class="n">금액</th><th>상태</th><th>메모</th></tr>${sch.map(x=>{ const t=statusOf(x); return `<tr class="js-open" data-sid="${x.sid}" style="cursor:pointer"><td>${kdateY(x.payDate)}</td><td>${esc(x.type)}</td><td class="n">${won(x.expected)}</td><td><span class="badge st-${t}">${t}</span></td><td>${esc(x.memo||'')}</td></tr>`; }).join('')||'<tr><td colspan="5" class="muted">없음</td></tr>'}</table></div>
-    <div class="row" style="justify-content:flex-end;margin-top:14px">${v.end?`<button class="btn js-extend" data-id="${esc(v.id)}">연장 처리</button>`:''}<button class="btn js-contract" data-id="${esc(v.id)}">계약서 연결</button></div>`;
+    <div class="row" style="justify-content:flex-end;margin-top:14px">${v.end?`<button class="btn js-extend" data-id="${esc(v.id)}">연장 처리</button>`:''}<button class="btn js-contract" data-id="${esc(v.id)}">계약서 연결</button>${!v.end?` <button class="btn js-delinv" data-id="${esc(v.id)}">투자 삭제</button>`:''}</div>`;
   $('#mask').classList.add('on');
   accPreview(id);
 }
@@ -853,7 +854,7 @@ function newForm(){
 function newPreview(){
   const f = newForm(), L = [];
   if (f.principal && f.rateRaw!=='') L.push(`연 이자 약 <b>${won(Math.round(f.principal*f.rate))}원</b> (월 약 ${won(Math.round(f.principal*f.rate/12))}원)`);
-  L.push(f.docUrl ? '등록 후 바로 계약서를 읽어 나머지 항목을 채웁니다.' : '<span class="muted">계약서 링크 없이 등록하면 \'계약서 대기\'로 표시되고, 나중에 투자목록·대시보드에서 \'계약서 연결\'을 누르면 됩니다.</span>');
+  L.push(f.docUrl ? '등록 후 바로 계약서를 읽어 나머지 항목을 채웁니다.' : '<span class="muted">계약서 링크 없이 등록하면 \'계약서 미등록\'로 표시되고, 나중에 투자목록·대시보드에서 \'계약서 연결\'을 누르면 됩니다.</span>');
   const dup = D.inv.find(v=>v.name===f.name && v.investor===f.investor && (v.deposit||v.start)===f.deposit);
   if (dup) L.push(`<span style="color:var(--red)">같은 프로젝트명·투자자·입금일의 투자가 이미 있습니다 (${esc(dup.id)}).</span>`);
   $('#nPreview').innerHTML = L.join('<br>');
@@ -1043,13 +1044,51 @@ document.addEventListener('click', e=>{
     if (D.inv.find(v=>v.name===f.name && v.investor===f.investor && (v.deposit||v.start)===f.deposit) && !t.dataset.ok) { t.dataset.ok='1'; t.textContent='그래도 등록'; return toast('같은 투자가 이미 있습니다. 맞으면 한 번 더 누르세요'); }
     t.disabled = true; t.textContent = '저장 중…';
     google.script.run
-      .withSuccessHandler(r=>{ const o=JSON.parse(r); const url=f.docUrl; closeModal(); toast(o.id+' 등록 완료'+(url?' · 계약서를 읽습니다':' · 계약서 대기')); reloadData(()=>{ if(url) openContract(o.id, url, true); }); })
+      .withSuccessHandler(r=>{ const o=JSON.parse(r); const url=f.docUrl; closeModal(); toast(o.id+' 등록 완료'+(url?' · 계약서를 읽습니다':' · 계약서 미등록')); reloadData(()=>{ if(url) openContract(o.id, url, true); }); })
       .withFailureHandler(err=>{ t.disabled=false; t.textContent='등록'; toast('등록 실패: '+err.message); })
       .addInvestment({ name:f.name, nick:f.nick, investor:f.investor, deposit:f.deposit, principal:f.principal, rate:f.rate, memo:f.memo, noticeUrl:f.notice });
     return;
   }
   if (t.matches('.js-extend')) { e.stopPropagation(); return openExtend(t.dataset.id); }
   if (t.matches('.js-contract')) { e.stopPropagation(); return openContract(t.dataset.id); }
+  if (t.matches('.js-delinv')) {
+    e.stopPropagation();
+    if (t.dataset.arm!=='1') { t.dataset.arm='1'; t.textContent='정말 삭제? 다시 클릭'; t.classList.add('primary'); clearTimeout(t._t); t._t=setTimeout(()=>{ t.dataset.arm=''; t.textContent='삭제'; t.classList.remove('primary'); },4000); return; }
+    t.disabled=true; t.textContent='삭제 중…';
+    google.script.run
+      .withSuccessHandler(()=>{ closeModal(); toast('삭제 완료'); reloadData(); })
+      .withFailureHandler(err=>{ t.disabled=false; t.textContent='삭제'; toast('삭제 실패: '+err.message); })
+      .deleteInvestment(t.dataset.id);
+    return;
+  }
+  if (t.matches('.js-cedit')) {
+    const id=t.dataset.id, from=t.dataset.from, cur=D.cond.find(x=>x.id===id&&x.from===from)||(condAt(id,'9999-12-31')||{});
+    const box=$('#condForm');
+    box.innerHTML=`<div class="fgrid" style="border:1px solid var(--line,#e5e7eb);border-radius:8px;padding:10px"><div><label>적용 시작일</label><input type="date" id="kFrom" value="${esc(from||'')}"></div><div><label>원금 (원)</label><input type="number" id="kPrin" value="${cur.principal||''}"></div><div><label>연이율 (%)</label><input type="number" step="0.1" id="kRate" value="${from&&cur.rate!=null?+(cur.rate*100).toFixed(2):''}"></div><div><label>비고</label><input type="text" id="kNote" value="${esc(from?(cur.note||''):'')}" placeholder="예: 1년 후 18%"></div><div class="full muted" style="font-size:12px">저장하면 이 날짜 이후 월이자(입금일정)의 이율·예상금액이 다시 계산됩니다. 이미 입금 확인한 건의 실제 입금액은 바뀌지 않습니다.</div><div class="full row" style="justify-content:flex-end"><button class="btn js-ckcancel">취소</button><button class="btn primary js-cksave" data-id="${esc(id)}" data-orig="${esc(from||'')}">저장</button></div></div>`;
+    return;
+  }
+  if (t.matches('.js-ckcancel')) { $('#condForm').innerHTML=''; return; }
+  if (t.matches('.js-cksave')) {
+    const f={ id:t.dataset.id, origFrom:t.dataset.orig, from:$('#kFrom').value, principal:Number($('#kPrin').value), rate:$('#kRate').value===''?'':Number($('#kRate').value)/100, note:$('#kNote').value.trim() };
+    if(!f.from) return toast('적용 시작일을 입력해 주세요');
+    if(!(f.principal>0)) return toast('원금을 입력해 주세요');
+    if(f.rate==='') return toast('연이율을 입력해 주세요');
+    t.disabled=true; t.textContent='저장 중…';
+    google.script.run
+      .withSuccessHandler(()=>{ toast('조건 저장 완료'); reloadData(()=>openInv(f.id), true); })
+      .withFailureHandler(err=>{ t.disabled=false; t.textContent='저장'; toast('저장 실패: '+err.message); })
+      .saveCondition(f);
+    return;
+  }
+  if (t.matches('.js-cdelc')) {
+    if (t.dataset.arm!=='1') { t.dataset.arm='1'; t.textContent='정말? 다시 클릭'; clearTimeout(t._t); t._t=setTimeout(()=>{ t.dataset.arm=''; t.textContent='삭제'; },4000); return; }
+    const id=t.dataset.id; t.disabled=true;
+    google.script.run
+      .withSuccessHandler(()=>{ toast('삭제 완료'); reloadData(()=>openInv(id), true); })
+      .withFailureHandler(err=>{ t.disabled=false; toast('삭제 실패: '+err.message); })
+      .deleteCondition(id, t.dataset.from);
+    return;
+  }
   if (t.matches('.js-cread')) return readContractUI();
   if (t.matches('.js-cadd')) { cExtraRow('', '', ''); return contractCheck(); }
   if (t.matches('.js-cdel')) { t.closest('.cx').remove(); return contractCheck(); }
