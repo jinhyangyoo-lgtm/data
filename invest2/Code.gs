@@ -988,7 +988,7 @@ function deleteCondition(id, from) {
 }
 
 /* ================= 계약서 미등록 투자 삭제 ================= */
-/** 만기일이 없는(계약서 미등록) 투자만 삭제한다. 입금 확인된 일정이 있으면 거부. */
+/** 계약서 미등록 투자(만기일이 없거나, 계약서 링크·입금 일정이 모두 없는 건)만 삭제한다. 입금 확인된 일정이 있으면 거부. */
 function deleteInvestment(id) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -1000,10 +1000,11 @@ function deleteInvestment(id) {
     let ir = -1;
     for (let i = 0; i < iv.length; i++) if (iv[i][0] === id) { ir = i; break; }
     if (ir < 0) throw new Error('투자를 찾을 수 없습니다: ' + id);
-    if (iv[ir][6]) throw new Error('계약서가 등록된(만기일이 있는) 투자는 삭제할 수 없습니다.');
     const sch = ss.getSheetByName('입금일정');
     const sl = lastDataRow_(sch);
     const sv = sl > 1 ? sch.getRange(2, 1, sl - 1, 7).getValues() : [];
+    const hasSch = sv.some(function (r) { return r[1] === id; });
+    if (iv[ir][6] && (iv[ir][13] || hasSch)) throw new Error('계약서가 등록되었거나 입금 일정이 있는 투자는 삭제할 수 없습니다.');
     for (let i = 0; i < sv.length; i++) if (sv[i][1] === id && sv[i][6] === true) throw new Error('입금 확인된 일정이 있어 삭제할 수 없습니다.');
     const delRows = function (sh, col, last) {
       if (!sh || last < 2) return 0;

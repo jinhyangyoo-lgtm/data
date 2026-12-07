@@ -325,8 +325,9 @@ function condTagsHtml(v){ return condTags(v).map(c=>`<span class="ctag ${c.past?
 function isExtended(v){
   return extCount(v.id)>0 || /연장/.test((v.name||'')+(v.nick||'')+(v.docName||'')) || D.cond.some(c=>c.id===v.id && /연장/.test(c.note||''));
 }
+function isUnreg(v){ return !v.end || (!v.docUrl && !D.sch.some(x=>x.id===v.id)); }
 function invStatus(inv){
-  if (!inv.end) return '계약서 미등록';
+  if (isUnreg(inv)) return '계약서 미등록';
   if (inv.end < D.today) return '종료';
   const days = (pd(inv.end)-pd(D.today))/86400000;
   return days<=60 ? '만기임박' : '진행';
@@ -400,7 +401,7 @@ function renderDash(){
   // 운용 중 원금
   let active = 0;
   D.inv.forEach(v=>{ if((!curInvestor||v.investor===curInvestor) && v.start<=D.today && (!v.end || v.end>=D.today)){ const c=condAt(v.id,D.today)||condAt(v.id,'9999-12-31'); if(c) active+=c.principal; } });
-  const pend = D.inv.filter(v=>!v.end && (!curInvestor||v.investor===curInvestor));
+  const pend = D.inv.filter(v=>isUnreg(v) && (!curInvestor||v.investor===curInvestor));
   $('#pendBox').hidden = !pend.length;
   $('#pendBox').innerHTML = pend.length ? `<b>계약서 미등록 ${pend.length}건</b> <span class="muted" style="font-size:12px">계약서 PDF 링크를 연결하면 만기일·이자 일정·피투자자 정보가 자동으로 채워집니다.</span><div class="row" style="margin-top:8px;flex-wrap:wrap">${pend.map(v=>`<button class="btn sm primary js-contract" data-id="${esc(v.id)}">${esc(v.nick||v.name)} · ${esc(v.investor)} · ${won(v.principal0)}원 → 계약서 연결</button>`).join('')}</div>` : '';
   $('#kpis').innerHTML = [
@@ -557,11 +558,11 @@ function renderList(){
     <td><span class="dot" style="background:${colorOf[v.investor]}"></span>${esc(v.investor)}</td>
     <td class="n">${won(c.principal)}</td><td class="n">${c.rate?(c.rate*100).toFixed(1)+'%':'-'}</td>
     <td>${kdateY(v.start)}</td><td>${kdateY(v.end)}</td><td>${v.payDay?('매월 '+v.payDay+'일'):'계약별'}</td>
-    <td style="white-space:nowrap">${v.end?`<button class="btn sm js-extend" data-id="${esc(v.id)}">연장</button>`:''}${!v.end||!v.docUrl||extNoDoc(v.id)?` <button class="btn sm ${v.end?'':'primary'} js-contract" data-id="${esc(v.id)}">계약서 연결</button>`:''}${!v.end?` <button class="btn sm js-delinv" data-id="${esc(v.id)}">삭제</button>`:''}</td>
+    <td style="white-space:nowrap">${v.end&&!isUnreg(v)?`<button class="btn sm js-extend" data-id="${esc(v.id)}">연장</button>`:''}${!v.end||!v.docUrl||extNoDoc(v.id)?` <button class="btn sm ${isUnreg(v)?'primary':''} js-contract" data-id="${esc(v.id)}">계약서 연결</button>`:''}${isUnreg(v)?` <button class="btn sm js-delinv" data-id="${esc(v.id)}">삭제</button>`:''}</td>
     <td>${v.docUrl?`<a href="${esc(v.docUrl)}" target="_blank">계약서</a>`:'<span class="muted">없음</span>'}${v.doc2Url?` · <a href="${esc(v.doc2Url)}" target="_blank">추가</a>`:''}${extCount(v.id)?` <span class="muted" style="font-size:11px">(연장 ${extCount(v.id)}회)</span>`:''}</td>
     <td class="cd">${condTagsHtml(v)||'<span class="muted">-</span>'}</td></tr>`; };
   let out='';
-  const grp = v=>!v.end ? '대기' : termKind(v);
+  const grp = v=>isUnreg(v) ? '대기' : termKind(v);
   ['대기','단기','장기'].forEach(kind=>{
     const list = base.filter(v=>grp(v)===kind).sort(cmp);
     if (kind==='대기' && !list.length) return;
@@ -723,7 +724,7 @@ function openInv(id){
     <div id="condForm" style="margin-top:6px"><button class="btn sm js-cedit" data-id="${esc(id)}" data-from="">+ 조건(이율) 추가</button></div>
     <h3 style="font-size:14px;margin:14px 0 6px">입금 일정 <span class="muted" style="font-weight:400;font-size:12px">${sch.length}건 · 눌러서 수정</span></h3>
     <div class="tablewrap" style="max-height:280px;overflow:auto"><table><tr><th>지급일</th><th>유형</th><th class="n">금액</th><th>상태</th><th>메모</th></tr>${sch.map(x=>{ const t=statusOf(x); return `<tr class="js-open" data-sid="${x.sid}" style="cursor:pointer"><td>${kdateY(x.payDate)}</td><td>${esc(x.type)}</td><td class="n">${won(x.expected)}</td><td><span class="badge st-${t}">${t}</span></td><td>${esc(x.memo||'')}</td></tr>`; }).join('')||'<tr><td colspan="5" class="muted">없음</td></tr>'}</table></div>
-    <div class="row" style="justify-content:flex-end;margin-top:14px">${v.end?`<button class="btn js-extend" data-id="${esc(v.id)}">연장 처리</button>`:''}<button class="btn js-contract" data-id="${esc(v.id)}">계약서 연결</button>${!v.end?` <button class="btn js-delinv" data-id="${esc(v.id)}">투자 삭제</button>`:''}</div>`;
+    <div class="row" style="justify-content:flex-end;margin-top:14px">${v.end&&!isUnreg(v)?`<button class="btn js-extend" data-id="${esc(v.id)}">연장 처리</button>`:''}<button class="btn js-contract" data-id="${esc(v.id)}">계약서 연결</button>${isUnreg(v)?` <button class="btn js-delinv" data-id="${esc(v.id)}">투자 삭제</button>`:''}</div>`;
   $('#mask').classList.add('on');
   accPreview(id);
 }
