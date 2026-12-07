@@ -1028,3 +1028,34 @@ function deleteInvestment(id) {
     lock.releaseLock();
   }
 }
+
+/* ================= 추가 서류 파일 업로드 ================= */
+const DOC_FOLDER_ID = '1YU79DOdbz2GgtSfPLHZLHgeWehdttxgI'; // 계약서 폴더
+/**
+ * 브라우저에서 올린 파일을 계약서 폴더에 저장하고 투자목록 '추가서류링크'(O열)에 이어 붙인다.
+ * 링크가 여러 개면 줄바꿈으로 구분한다.
+ */
+function uploadExtraDoc(id, fileName, mime, b64) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (!id || !b64) throw new Error('파일이 없습니다.');
+    const sh = ss_().getSheetByName('투자목록');
+    const last = lastDataRow_(sh);
+    const ids = sh.getRange(2, 1, Math.max(1, last - 1), 1).getValues();
+    let row = -1;
+    for (let i = 0; i < ids.length; i++) if (ids[i][0] === id) { row = i + 2; break; }
+    if (row < 0) throw new Error('투자를 찾을 수 없습니다: ' + id);
+    const blob = Utilities.newBlob(Utilities.base64Decode(b64), mime || 'application/octet-stream', fileName || '추가서류');
+    const file = DriveApp.getFolderById(DOC_FOLDER_ID).createFile(blob);
+    const url = file.getUrl();
+    const cell = sh.getRange(row, 15);
+    const cur = String(cell.getValue() || '').trim();
+    cell.setValue(cur ? cur + '\n' + url : url);
+    SpreadsheetApp.flush();
+    return JSON.stringify({ ok: true, url: url, name: file.getName() });
+  } finally {
+    bust_();
+    lock.releaseLock();
+  }
+}
